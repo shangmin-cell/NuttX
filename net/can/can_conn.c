@@ -34,6 +34,7 @@
 #include <arch/irq.h>
 
 #include <nuttx/kmalloc.h>
+#include <nuttx/mm/iob.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/net/netconfig.h>
 #include <nuttx/net/net.h>
@@ -194,6 +195,15 @@ void can_free(FAR struct can_conn_s *conn)
   /* Remove the connection from the active list */
 
   dq_rem(&conn->sconn.node, &g_active_can_connections);
+
+  /* Release any read-ahead buffers attached to the connection.  Frames are
+   * queued here whenever no recv()/poll() is pending (see can_data_event()).
+   * Without this the I/O buffers are leaked on every socket close and the
+   * global IOB pool is eventually exhausted, after which all received CAN
+   * frames are silently dropped.
+   */
+
+  iob_free_queue(&conn->readahead, IOBUSER_NET_CAN_READAHEAD);
 
   /* Reset structure */
 

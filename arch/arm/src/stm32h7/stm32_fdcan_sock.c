@@ -126,9 +126,15 @@
 
 /* CAN Clock Configuration **************************************************/
 
-#define STM32_FDCANCLK      STM32_HSE_FREQUENCY
+#ifndef STM32_FDCANCLK
+#  define STM32_FDCANCLK    STM32_HSE_FREQUENCY
+#endif
 #define CLK_FREQ            STM32_FDCANCLK
 #define PRESDIV_MAX         256
+
+/* Total words in FDCAN Message RAM (RM0433) */
+
+#define CANRAM_WORDS        2560U
 
 /* Interrupts ***************************************************************/
 
@@ -2000,6 +2006,15 @@ int fdcan_initialize(struct fdcan_driver_s *priv)
 
   if (!g_apb1h_init)
     {
+      /* Clear Message RAM (shared between FDCAN1/2/3).  The message RAM is
+       * not reset with the peripheral, so stale contents (especially the
+       * filter lists, which are read as soon as SIDFC/XIDFC are programmed)
+       * can silently reject received frames if left uninitialized.
+       */
+
+      memset((void *)STM32_CANRAM_BASE, 0,
+             CANRAM_WORDS * sizeof(uint32_t));
+
       fdcan_apb1hreset();
       g_apb1h_init = true;
     }
@@ -2075,14 +2090,14 @@ int fdcan_initialize(struct fdcan_driver_s *priv)
 
   /* Operation Configuration */
 
-#ifdef STM32H7_FDCAN_LOOPBACK
+#ifdef CONFIG_STM32H7_FDCAN_LOOPBACK
   /* Enable External Loopback Mode (Rx pin disconnected) (RM0433 pg 2494) */
 
   modifyreg32(priv->base + STM32_FDCAN_CCCR_OFFSET, 0, FDCAN_CCCR_TEST);
   modifyreg32(priv->base + STM32_FDCAN_TEST_OFFSET, 0, FDCAN_TEST_LBCK);
 #endif
 
-#ifdef STM32H7_FDCAN_LOOPBACK_INTERNAL
+#ifdef CONFIG_STM32H7_FDCAN_LOOPBACK_INTERNAL
   /* Enable Bus Monitoring / Restricted Op Mode (RM0433 pg 2492, 2494) */
 
   modifyreg32(priv->base + STM32_FDCAN_CCCR_OFFSET, 0, FDCAN_CCCR_MON);
@@ -2133,7 +2148,7 @@ int fdcan_initialize(struct fdcan_driver_s *priv)
 
   regval = getreg32(priv->base + STM32_FDCAN_ILS_OFFSET);
   regval |= FDCAN_ILS_TCL;
-  putreg32(FDCAN_ILS_TCL, priv->base + STM32_FDCAN_ILS_OFFSET);
+  putreg32(regval, priv->base + STM32_FDCAN_ILS_OFFSET);
 
   /* Enable Tx buffer transmission interrupts
    * Note: Still need fdcan_enable_interrupts() to set ILE (IR line enable)
